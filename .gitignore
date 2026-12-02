@@ -1,0 +1,22 @@
+# Build output
+/target
+/dist
+/build
+
+# Screenshots taken while testing. They show real sample names, so they stay private.
+/shots
+
+# Exported figures and converted data can hold real sample names: keep them out.
+*.xlsx
+*.mzML
+*.mzml
+*.raw
+*.RAW
+
+# Editor, OS and tool files
+.vs/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+.claude/

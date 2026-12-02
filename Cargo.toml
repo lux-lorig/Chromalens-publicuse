@@ -1,0 +1,17 @@
+﻿[package]
+name = "chromalens-gcms"
+version = "0.1.0"
+edition = "2021"
+description = "A viewer for GC-MS and mass spectrometry runs: chromatograms, peak integration, mass spectra and Excel export"
+
+[dependencies]
+base64 = "0.22"
+eframe = "0.29"
+flate2 = "1"
+egui = "0.29"
+image = { version = "0.25", default-features = false, features = ["png"] }
+rfd = "0.15"
+rust_xlsxwriter = "0.103.0"
+
+
+

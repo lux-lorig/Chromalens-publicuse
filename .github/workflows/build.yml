@@ -1,0 +1,100 @@
+# Builds Chromalens GC-MS for Mac and Windows on GitHub's computers.
+# Runs on every push, or by hand from the Actions tab ("Run workflow").
+# Download the results from the run's page under "Artifacts".
+# Push a tag like v1.0.0 to also publish both zips as a GitHub Release.
+name: Build apps
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-26-intel
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust for Apple Silicon and Intel
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Build both
+        run: |
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+
+      - name: Assemble universal app
+        run: |
+          APP="dist/Chromalens GC-MS.app"
+          WORK="build/macos"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$WORK/AppIcon.iconset"
+          lipo -create -output "$APP/Contents/MacOS/chromalens-gcms" \
+            target/aarch64-apple-darwin/release/chromalens-gcms \
+            target/x86_64-apple-darwin/release/chromalens-gcms
+          cp packaging/macos/Info.plist "$APP/Contents/Info.plist"
+
+          # Icon: the program draws its own logo, then macOS tools make the .icns
+          "$APP/Contents/MacOS/chromalens-gcms" --write-icon "$WORK/logo-1024.png" 1024
+          for size in 16 32 128 256 512; do
+            sips -z $size $size "$WORK/logo-1024.png" --out "$WORK/AppIcon.iconset/icon_${size}x${size}.png" >/dev/null
+            sips -z $((size*2)) $((size*2)) "$WORK/logo-1024.png" --out "$WORK/AppIcon.iconset/icon_${size}x${size}@2x.png" >/dev/null
+          done
+          iconutil -c icns "$WORK/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns"
+
+          # ThermoRawFileParser converts Orbitrap .raw files. Put the official Mac build for
+          # each chip in the app: osx-arm64 (Apple Silicon) and osx (Intel).
+          PARSER="$APP/Contents/MacOS/ThermoRawFileParser"
+          BASE="https://github.com/CompOmics/ThermoRawFileParser/releases/download/v.2.0.0-dev"
+          for chip in osx-arm64 osx; do
+            mkdir -p "$PARSER/$chip" "$WORK/trfp-$chip"
+            curl -fL --retry 3 -o "$WORK/trfp-$chip.zip" "$BASE/ThermoRawFileParser-v.2.0.0-dev-$chip.zip"
+            unzip -q "$WORK/trfp-$chip.zip" -d "$WORK/trfp-$chip"
+            exe=$(find "$WORK/trfp-$chip" -type f -name ThermoRawFileParser | head -n 1)
+            if [ -z "$exe" ]; then
+              echo "ThermoRawFileParser ($chip) was not found in its zip. The app would not convert RAW files."
+              exit 1
+            fi
+            cp -R "$(dirname "$exe")/." "$PARSER/$chip/"
+            chmod +x "$PARSER/$chip/ThermoRawFileParser"
+          done
+
+          # Ad-hoc signature (free; required for Apple Silicon to launch it)
+          codesign --force --deep --sign - "$APP"
+
+          ditto -c -k --keepParent "$APP" dist/Chromalens-GC-MS-mac.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Chromalens-GC-MS-mac
+          path: dist/Chromalens-GC-MS-mac.zip
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and zip
+        shell: pwsh
+        run: ./packaging/windows/package.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Chromalens-GC-MS-Windows
+          path: dist/Chromalens-GC-MS-Windows.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: out/*.zip
